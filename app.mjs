@@ -39,7 +39,7 @@ function review(rows){
 }
 function award(rows){
  const i=awards.findIndex((a,i)=>scholarship(rows,i)==='Potentially eligible')
- return i<0?'Review criteria':awards[i][0].replace(' Scholarship','')
+ return i<0?'Review criteria':awards[i][0]
 }
 function warnings(rows){
  const issues=checks(rows,d.answers,d.years).map(([name,status,note],i)=>['At Risk','Failed','Requires Verification'].includes(status)?(i+1)+'. '+status+' · '+name+' — '+esc(note):'').filter(Boolean)
@@ -48,7 +48,8 @@ function warnings(rows){
  const t=totals(semester(rows,d.term))
  if(t.units<minimum)issues.push('Selected term has fewer than '+minimum+' graded units. Verify scholarship load.')
  const g=d.target===3||d.target===4?t.gwa:totals(rows).gwa
- if(g!=null)issues.push((d.target===3||d.target===4?'Semester':'Cumulative')+' GWA '+fmt(g)+' is '+fmt(Math.abs(target()-g))+(g<=target()?' inside':' beyond')+' your '+fmt(target(),3)+' target.'+(Math.abs(g-target())<=.05?' Close to the cutoff.':''))
+ if(g===target())issues.push('Your GWA is exactly at the '+fmt(g)+' target. A higher numerical average would exceed it.')
+ else if(g!=null)issues.push((d.target===3||d.target===4?'Semester':'Cumulative')+' GWA '+fmt(g)+' is '+fmt(Math.abs(target()-g))+(g<=target()?' inside':' beyond')+' your '+fmt(target(),3)+' target.'+(Math.abs(g-target())<=.05?' Close to the cutoff.':''))
  return issues.length?'<div class="warn">'+issues.join('<br>')+'</div>':''
 }
 function editor(rows){
@@ -67,7 +68,7 @@ function dashboard(){
  const t=totals(d.rows),a=totals(actual(d.rows)),s=semester(d.rows,d.term),l=checks(d.rows,d.answers,d.years)
  const pass=l.filter(x=>x[1]==='Passed'||x[1]==='Not Applicable').length
  return stats(['Cumulative GWA',sum(a),'Actual grades'],['Semester GWA',sum(totals(s)),'Includes projections'],['Earned units',a.earned,d.remaining+' remaining · manual'],['Honors checks',pass+' / '+l.length,(l.length-pass)+' unresolved or failed'])+
- grid(card('Graduation outlook',badge('GWA projection')+'<h3>'+band(t.gwa)+'</h3>'+progress(t.gwa)+'<p>Overall eligibility pending verification</p>'+link(3,'Review conditions →')),
+ grid(card('Graduation outlook',badge('Historical GWA projection')+'<h3>'+band(t.gwa)+'</h3>'+progress(t.gwa)+'<p>Overall eligibility pending verification</p>'+link(3,'Review conditions →')),
  card('Semester scholarship',badge(award(s)==='Review criteria'?'Check term':'Potentially eligible')+'<h3>'+award(s)+'</h3><p>'+termName(d.term)+' · '+totals(s).units+' units</p>'+link(4,'View scholarships →')+'<hr><h2>Degree progress</h2>'+completion(a)+link(6,'Plan next grades →')))+
  card('Academic reminders',warnings(d.rows)+'<p>Check your manual honors conditions and replace sample subjects before planning. * Provisional average.</p>'+link(1,'Edit subjects →'))+
  grid(card('Semester progression',trend(d.rows)),card('Grade distribution',distribution(d.rows)))
@@ -179,7 +180,20 @@ function change(fn){
  document.querySelectorAll('details').forEach((x,i)=>x.open=!!open[i])
 }
 
-document.onchange=e=>{
+// Keep the focused input alive while dependent results refresh.
+document.oninput=e=>{
+ const el=e.target
+ if(el.type==='number'||!el.matches('input[data-field]')||!el.validity.valid||el.type==='number'&&(!el.value||el.dataset.field==='custom'&&(+el.value<1||+el.value>5)))return
+ const pos=el.selectionStart,top=scrollY
+ update(e)
+ const next=document.querySelector('[data-field="'+el.dataset.field+'"]')
+ next.value=el.value
+ next.focus({preventScroll:true})
+ if(pos!==null)next.setSelectionRange(pos,pos)
+ scrollTo(0,top)
+}
+document.onchange=update
+function update(e){
  const el=e.target
  if(!el.dataset.field)return
  const [f,i,k]=el.dataset.field.split(':'),v=el.value,n=+v
@@ -188,7 +202,10 @@ document.onchange=e=>{
  change(()=>{
  if(f==='row')group()[i][k]=k==='units'?n:k==='grade'?grades[n]:k==='kind'?kinds[n]:k==='projected'?!!n:v
  else if(f==='answer')d.answers[i]=statuses[n]
- else d[f]=f==='program'?v:f==='years'?n+1:n
+ else {
+ if(f==='term')delete d.termLeft
+ d[f]=f==='program'?v:f==='years'?n+1:n
+ }
  })
 }
 function download(data,ext){
@@ -249,3 +266,5 @@ window.onhashchange=()=>{render();scrollTo(0,0);$('nav [aria-current]').scrollIn
 window.onbeforeinstallprompt=e=>{e.preventDefault();install=e;if(page()===9)render()}
 render()
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(offline).catch(()=>{})
+
+
